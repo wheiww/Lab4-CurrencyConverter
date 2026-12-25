@@ -99,9 +99,12 @@ public sealed class ConverterViewModel(IRateService service) : INotifyPropertyCh
             var table = await service.GetAsync(date, current.Token);
             // Устаревший ответ не должен заменить данные более нового запроса.
             if (current != active) return;
-            if (table.Date > date || table.Currencies is not { Length: >= 2 } ||
+            if (table.Date < CalendarLimits.First || table.Date > date ||
+                table.Currencies is not { Length: >= 2 } ||
                 table.Currencies.Any(c => c is null || c.Nominal <= 0 || c.Value <= 0 ||
-                    string.IsNullOrWhiteSpace(c.Name) || string.IsNullOrWhiteSpace(c.Code)))
+                    string.IsNullOrWhiteSpace(c.Name) || string.IsNullOrWhiteSpace(c.Code)) ||
+                !table.Currencies.Contains(Currency.Ruble) ||
+                table.Currencies.DistinctBy(c => c.Code).Count() != table.Currencies.Length)
                 throw new RateException("Получены некорректные курсы.");
             currencies = table.Currencies;
             to = currencies.FirstOrDefault(c => c.Code == toCode) ?? Currency.Ruble;

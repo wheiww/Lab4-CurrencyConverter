@@ -14,15 +14,25 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
       - name: Run xUnit tests
         run: dotnet test Converter.Tests/Converter.Tests.csproj -c Release --logger "trx;LogFileName=tests.trx" --results-directory artifacts/test-results
+      - name: Show test results in the run summary
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import xml.etree.ElementTree as ET
+          report = ET.parse("artifacts/test-results/tests.trx")
+          stats = report.find(".//{*}Counters").attrib
+          print("### Результаты xUnit")
+          print(f"Пройдено тестов — {stats['passed']} из {stats['total']}.")
+          assert int(stats["passed"]) > 0 and stats["passed"] == stats["total"]
+          PY
       - name: Upload test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: Test-results
           path: artifacts/test-results/*.trx
@@ -37,10 +47,18 @@ jobs:
           trap 'kill "$pid" || true' EXIT
           url=http://127.0.0.1:5184
           curl --retry 8 --retry-connrefused --retry-delay 1 -fsS "$url/" -o "$RUNNER_TEMP/index.html"
-          grep -q 'blazor.web' "$RUNNER_TEMP/index.html"
+          python3 - "$RUNNER_TEMP/index.html" <<'PY'
+          import sys, re, urllib.request, urllib.parse
+          page = open(sys.argv[1]).read()
+          for resource in (r'blazor[.]web[^"]*[.]js', r'app[^"]*[.]css'):
+              path = re.search(r'(?:src|href)="([^"]*?' + resource + ')"', page)[1]
+              target = urllib.parse.urljoin("http://127.0.0.1:5184/", path)
+              with urllib.request.urlopen(target, timeout=5) as response:
+                  assert response.status == 200 and len(response.read()) > 100
+          PY
           test "$(curl -s -o /dev/null -w '%{http_code}' "$url/api/rates/invalid")" = 400
           test "$(curl -s -o /dev/null -w '%{http_code}' "$url/api/rates/2100-01-01")" = 400
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: CurrencyConverter-Server
           path: artifacts/server/
@@ -52,11 +70,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
@@ -66,7 +84,7 @@ jobs:
         run: dotnet build Converter.Mobile/Converter.Mobile.csproj -t:InstallAndroidDependencies -f net10.0-android -p:AndroidSdkDirectory="$ANDROID_HOME" -p:AcceptAndroidSDKLicenses=True
       - name: Publish APK
         run: dotnet publish Converter.Mobile/Converter.Mobile.csproj -f net10.0-android -c Release -o artifacts/android -p:AndroidPackageFormats=apk
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: CurrencyConverter-Android
           path: artifacts/android/*-Signed.apk

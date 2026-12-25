@@ -187,4 +187,21 @@ public class ConverterViewModelTests
         Assert.Contains(nameof(vm.Rate), changes);
         Assert.Equal("150", vm.Right);
     }
+
+    [Fact]
+    public async Task RejectsMissingDateAndBrokenNominal()
+    {
+        foreach (var table in new[] {
+            Sample(default),
+            new RateTable(Day, [Currency.Ruble, Usd with { Nominal = 0 }]),
+            new RateTable(Day, [Currency.Ruble, Currency.Ruble])
+        })
+        {
+            using var vm = new ConverterViewModel(new Stub(_ => Task.FromResult(table)));
+            await vm.LoadAsync(Day);
+            Assert.False(vm.HasRates);
+            Assert.NotEmpty(vm.Error);
+            Assert.Equal("", vm.Right);
+        }
+    }
 }

@@ -35,7 +35,8 @@ public sealed class RateClient(HttpClient http) : IRateService
 {
     public async Task<RateTable> GetAsync(DateOnly date, CancellationToken token)
     {
-        using var response = await http.GetAsync($"api/rates/{date:yyyy-MM-dd}", token);
+        var path = FormattableString.Invariant($"api/rates/{date:yyyy-MM-dd}");
+        using var response = await http.GetAsync(path, token);
         if (response.StatusCode == HttpStatusCode.NotFound)
             throw new RateException("В архиве нет курсов на эту дату и более ранние дни.");
         if (response.StatusCode == HttpStatusCode.BadGateway)
