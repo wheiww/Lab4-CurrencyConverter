@@ -1,0 +1,73 @@
+name: Build and test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Tests and web server
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Run xUnit tests
+        run: dotnet test Converter.Tests/Converter.Tests.csproj -c Release --logger "trx;LogFileName=tests.trx" --results-directory artifacts/test-results
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Test-results
+          path: artifacts/test-results/*.trx
+          if-no-files-found: error
+      - name: Publish web server
+        run: dotnet publish Converter.Server/Converter.Server.csproj -c Release -o artifacts/server -p:UseAppHost=false
+      - name: Check published website and API
+        working-directory: artifacts/server
+        run: |
+          dotnet Converter.Server.dll &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          url=http://127.0.0.1:5184
+          curl --retry 8 --retry-connrefused --retry-delay 1 -fsS "$url/" -o "$RUNNER_TEMP/index.html"
+          grep -q 'blazor.web' "$RUNNER_TEMP/index.html"
+          test "$(curl -s -o /dev/null -w '%{http_code}' "$url/api/rates/invalid")" = 400
+          test "$(curl -s -o /dev/null -w '%{http_code}' "$url/api/rates/2100-01-01")" = 400
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CurrencyConverter-Server
+          path: artifacts/server/
+          if-no-files-found: error
+
+  android:
+    name: Android APK
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install .NET MAUI for Android
+        run: dotnet workload install maui-android
+      - name: Install required Android SDK components
+        run: dotnet build Converter.Mobile/Converter.Mobile.csproj -t:InstallAndroidDependencies -f net10.0-android -p:AndroidSdkDirectory="$ANDROID_HOME" -p:AcceptAndroidSDKLicenses=True
+      - name: Publish APK
+        run: dotnet publish Converter.Mobile/Converter.Mobile.csproj -f net10.0-android -c Release -o artifacts/android -p:AndroidPackageFormats=apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CurrencyConverter-Android
+          path: artifacts/android/*-Signed.apk
+          if-no-files-found: error

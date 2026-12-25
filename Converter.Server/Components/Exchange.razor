@@ -1,0 +1,118 @@
+@inject ConverterViewModel Vm
+@implements IDisposable
+
+<main>
+    <header>
+        <div class="brand">
+            <svg aria-hidden="true" width="36" height="36" viewBox="0 0 36 36">
+                <rect width="36" height="36" rx="11" fill="#115d4a"/>
+                <path d="M9 14h18l-5-5m5 13H9l5 5" stroke="#dcffa6" stroke-width="2.6"
+                      fill="none" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <h1>Конвертер валют</h1>
+        </div>
+        <label class="date">Дата курса
+            <input type="date" value="@Iso(Vm.SelectedDate)" min="@Iso(CalendarLimits.First)"
+                   max="@Iso(CalendarLimits.Today)" @onchange="ChangeDate" />
+        </label>
+    </header>
+    <section class="conversion" aria-label="Пересчёт валют">
+        <div class="pair">
+            @Amount(false)
+            <button type="button" class="swap" disabled="@(!Vm.HasRates)" @onclick="Vm.Swap"
+                    title="Поменять валюты местами" aria-label="Поменять валюты местами">
+                <svg aria-hidden="true" width="25" height="25" viewBox="0 0 24 24">
+                    <path d="M3 8h18l-5-5M21 16H3l5 5" fill="none" stroke="currentColor"
+                          stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+            </button>
+            @Amount(true)
+        </div>
+        <div class="status" role="status">
+            @if (Vm.IsBusy) { <span>Ищем ближайший курс…</span> }
+            else if (Vm.Error.Length > 0)
+            {
+                <span class="error">@Vm.Error</span>
+                <button class="retry" @onclick="Reload">Повторить</button>
+            }
+            else
+            {
+                <strong>@Vm.Rate</strong>
+                <span class="@(Vm.ActualDate != Vm.SelectedDate ? "fallback" : "")">@Vm.Hint</span>
+            }
+        </div>
+        @if (Vm.InputError.Length > 0) { <div role="alert" class="error">@Vm.InputError</div> }
+    </section>
+    @if (Vm.HasRates)
+    {
+        <section class="list">
+            <div class="subhead">
+                <h2>Курсы к рублю</h2>
+                <input type="search" aria-label="Поиск валюты" placeholder="Код или название"
+                       @bind="search" @bind:event="oninput" />
+            </div>
+            <table>
+                <thead><tr><th>Валюта</th><th>Единиц</th><th>Курс, ₽</th></tr></thead>
+                <tbody>
+                    @foreach (var c in Filtered)
+                    {
+                        <tr>
+                            <td><b>@c.Code</b> <span>@c.Name</span></td>
+                            <td>@c.Nominal</td>
+                            <td>@c.Value.ToString("0.0000####", Ru)</td>
+                        </tr>
+                    }
+                    @if (!Filtered.Any()) { <tr><td colspan="3">Валюта не найдена</td></tr> }
+                </tbody>
+            </table>
+        </section>
+    }
+    <footer><a href="https://www.cbr-xml-daily.ru/" target="_blank" rel="noopener">API для курсов ЦБ РФ</a></footer>
+</main>
+
+@code {
+    private static readonly CultureInfo Ru = CultureInfo.GetCultureInfo("ru-RU");
+    private string search = "";
+    private IEnumerable<Currency> Filtered => Vm.Currencies.Where(c =>
+        c.Code != "RUB" && c.Title.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase));
+    private static string Iso(DateOnly d) => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    protected override Task OnInitializedAsync() => Reload();
+    private Task Reload() => Vm.LoadAsync(Vm.SelectedDate);
+    private async Task ChangeDate(ChangeEventArgs args)
+    {
+        if (DateOnly.TryParseExact(args.Value?.ToString(), "yyyy-MM-dd", CultureInfo.InvariantCulture,
+            DateTimeStyles.None, out var day)) await Vm.LoadAsync(day);
+    }
+
+    private RenderFragment Amount(bool right) => @<div class="amount">
+        <label for="@(right ? "right" : "left")">@(right ? "Получаю" : "Меняю")</label>
+        <div class="line">
+            <input type="text" inputmode="decimal" autocomplete="off" placeholder="0"
+                   id="@(right ? "right" : "left")" disabled="@(!Vm.HasRates)"
+                   value="@(right ? Vm.Right : Vm.Left)" @oninput="e => SetAmount(e, right)" />
+            <select aria-label="@(right ? "Валюта получения" : "Исходная валюта")"
+                    disabled="@(!Vm.HasRates)" value="@((right ? Vm.To : Vm.From)?.Code)"
+                    @onchange="e => SetCurrency(e, right)">
+                @foreach (var c in Vm.Currencies)
+                {
+                    <option value="@c.Code">@c.Code</option>
+                }
+            </select>
+        </div>
+        <small>@((right ? Vm.To : Vm.From)?.Name)</small>
+    </div>;
+
+    private void SetCurrency(ChangeEventArgs e, bool right)
+    {
+        var selected = Vm.Currencies.FirstOrDefault(c => c.Code == e.Value?.ToString());
+        if (right) Vm.To = selected;
+        else Vm.From = selected;
+    }
+
+    private void SetAmount(ChangeEventArgs e, bool right)
+    {
+        if (right) Vm.Right = e.Value?.ToString() ?? "";
+        else Vm.Left = e.Value?.ToString() ?? "";
+    }
+    public void Dispose() => Vm.Dispose();
+}

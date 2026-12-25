@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="Converter.Core/Converter.Core.csproj" />
+  <Project Path="Converter.Mobile/Converter.Mobile.csproj" />
+  <Project Path="Converter.Server/Converter.Server.csproj" />
+  <Project Path="Converter.Tests/Converter.Tests.csproj" />
+</Solution>
